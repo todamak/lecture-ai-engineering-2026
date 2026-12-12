@@ -25,3 +25,5 @@ test01ではTrue,test02ではcited_pages_retrieved'のみがFalseで他はTrue�
 - 気づき・疑問：Pylanceの接続エラーのようなものが画面に出ていて解消ができなかったが、上記の試験や結果には影響しなかったと考える。
 
 
+
+
