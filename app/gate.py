@@ -34,7 +34,15 @@ EXPERIMENT = "lec08-gate"
 
 # 回答の中の出典「第N回・PDF p.N」。N（回）を取り出す
 CITATION = re.compile(r"第\s*(\d+)\s*回\s*[・･、,]?\s*PDF\s*p\.?\s*\d+")
-CHECK_NAMES = {"citation": "出典", "searched": "検索", "no_search_error": "検索エラーなし", "expected_lecture": "根拠の回"}
+LECTURE = re.compile(r"第\s*(\d+)\s*回")
+PAGE = re.compile(r"(?<![A-Za-z0-9])p\.?\s*(\d+)", re.IGNORECASE)
+CHECK_NAMES = {
+    "citation": "出典",
+    "searched": "検索",
+    "no_search_error": "検索エラーなし",
+    "expected_lecture": "根拠の回",
+    "cited_pages_retrieved": "出典のページ",
+}
 
 # 答えを決めるもの（モデル・指示・参照データ・行動・物差し）と、run に記録する項目の対応
 CATEGORIES = {
@@ -157,12 +165,25 @@ def check_answer(answer: str, called: list[str], search_errors: list[str], expec
     retrieved は、検索で取得したページの (回, ページ) の集まり。例: {(2, 51), (2, 52)}
     """
     cited = {int(n) for n in CITATION.findall(answer)}
-    # TODO(第8回 宿題・実装): 回答に書いたページが retrieved に含まれるかを確かめるルールを足そう
+    cited_pages: set[tuple[int, int]] = set()
+    lecture_matches = list(LECTURE.finditer(answer))
+    for i, lecture_match in enumerate(lecture_matches):
+        start = lecture_match.end()
+        end = lecture_matches[i + 1].start() if i + 1 < len(lecture_matches) else len(answer)
+        for boundary in ("\n", "）", ")", "。", "；", ";"):
+            position = answer.find(boundary, start, end)
+            if position >= 0:
+                end = position
+        citation_text = answer[start:end]
+        if re.search(r"PDF", citation_text, re.IGNORECASE):
+            lecture = int(lecture_match.group(1))
+            cited_pages |= {(lecture, int(page)) for page in PAGE.findall(citation_text)}
     return {
         "citation": bool(cited),
         "searched": "search_materials" in called,
         "no_search_error": not search_errors,
         "expected_lecture": expect_lecture in cited,
+        "cited_pages_retrieved": bool(cited_pages) and cited_pages <= retrieved,
     }
 
 
@@ -217,7 +238,7 @@ def run_case_with_retry(agent, case: dict, model, wait: float) -> dict:
         try:
             return run_case(agent, case, model)
         except ModelHTTPError as e:
-            if e.status_code not in (429, 503) or attempt == 2:
+            if e.status_code not in (429, 503) or attempt == 999:
                 raise
             print(f"  {api_error_message(e.status_code)}（{wait:.0f} 秒待って再実行します）")
             time.sleep(wait)
